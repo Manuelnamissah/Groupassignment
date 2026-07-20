@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MANTECH — Portal Access</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { 
+    background: linear-gradient(135deg, #16233C 0%, #2d3e52 100%);
+    color: #202A3C; 
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+
+  .container {
+    max-width: 900px;
+    width: 100%;
+  }
+
+  .header {
+    text-align: center;
+    margin-bottom: 50px;
+    color: #EDE9DC;
+  }
+
+  .header h1 {
+    font-family: Georgia, serif;
+    font-size: 42px;
+    margin-bottom: 8px;
+    letter-spacing: 0.5px;
+  }
+
+  .header p {
+    font-size: 16px;
+    color: #B8B2A0;
+    letter-spacing: 0.3px;
+  }
+
+  .portals {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    margin-top: 40px;
+  }
+
+  @media (max-width: 768px) {
+    .portals {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .portal-card {
+    background: #FFFFFF;
+    border: 1px solid #D9D5C6;
+    border-radius: 8px;
+    padding: 36px 28px;
+    text-align: center;
+    transition: all 0.3s ease;
+    box-shadow: 0 2px 8px rgba(22, 35, 60, 0.1);
+  }
+
+  .portal-card:hover {
+    border-color: #B8873D;
+    box-shadow: 0 8px 24px rgba(22, 35, 60, 0.15);
+    transform: translateY(-2px);
+  }
+
+  .portal-icon {
+    font-size: 48px;
+    margin-bottom: 16px;
+    display: inline-block;
+  }
+
+  .portal-title {
+    font-family: Georgia, serif;
+    font-size: 24px;
+    color: #16233C;
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+
+  .portal-desc {
+    font-size: 14px;
+    color: #6B7280;
+    line-height: 1.6;
+    margin-bottom: 24px;
+  }
+
+  .portal-link {
+    display: inline-block;
+    background: #B8873D;
+    color: #201400;
+    padding: 12px 32px;
+    text-decoration: none;
+    border-radius: 4px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    transition: background 0.3s ease;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+  }
+
+  .portal-link:hover {
+    background: #8f6a2c;
+  }
+
+  .features {
+    font-size: 12px;
+    color: #6B7280;
+    margin-top: 16px;
+    text-align: left;
+    background: #FCFBF8;
+    padding: 12px;
+    border-radius: 4px;
+  }
+
+  .features li {
+    margin: 4px 0;
+    margin-left: 16px;
+  }
+
+  .group {
+    text-align: center;
+    margin-top: 40px;
+    color: #EDE9DC;
+    font-size: 14px;
+    line-height: 1.8;
+  }
+
+  .group strong {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 16px;
+  }
+
+  .footer {
+    text-align: center;
+    margin-top: 40px;
+    color: #B8B2A0;
+    font-size: 13px;
+    letter-spacing: 0.3px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <h1>The Roster</h1>
+    <p>Hiring Platform • From Posting to Onboarding</p>
+  </div>
+
+  <div class="portals">
+    <!-- Applicant Portal -->
+    <div class="portal-card">
+      <div class="portal-icon">👤</div>
+      <div class="portal-title">Applicant Portal</div>
+      <div class="portal-desc">
+        Browse open job positions and apply for opportunities that match your skills and interests.
+      </div>
+      <ul class="features">
+        <li>✓ Browse open positions</li>
+        <li>✓ Submit applications</li>
+        <li>✓ Track application status</li>
+        <li>✓ Upload CV & certificates</li>
+        <li>✓ Accept/decline offers</li>
+      </ul>
+      <a href="applicant-portal.html" class="portal-link">Enter Applicant Portal</a>
+    </div>
+
+    <!-- HR Console -->
+    <div class="portal-card">
+      <div class="portal-icon">👔</div>
+      <div class="portal-title">HR Console</div>
+      <div class="portal-desc">
+        Manage job postings, review applications, and guide candidates through your hiring pipeline.
+      </div>
+      <ul class="features">
+        <li>✓ Post job openings</li>
+        <li>✓ Review applications</li>
+        <li>✓ Manage pipeline</li>
+        <li>✓ Schedule interviews</li>
+        <li>✓ Send offers</li>
+      </ul>
+      <a href="hr-console.html" class="portal-link">Enter HR Console</a>
+    </div>
+  </div>
+
+  <!-- Group Index Numbers -->
+  <div class="group">
+    <strong>Group Index Numbers</strong>
+    UEB3255722, UEB3254522, UEB54822, UEB3256922,<br>
+    UEB3263822, UEB3261422
+  </div>
+
+  <div class="footer">
+    <p>Data is stored locally in your browser. Each portal maintains separate data streams for applicants and HR.</p>
+  </div>
+</div>
+</body>
+</html>

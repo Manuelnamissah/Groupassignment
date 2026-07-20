@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>HR Console — Hiring Pipeline Management</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.21.4/babel.min.js"></script>
+</head>
+<body style="margin: 0; padding: 0; min-height: 100vh;">
+<div id="root"></div>
+
+<script>
+window.storage = {
+  async get(key) {
+    const value = window.localStorage.getItem(key);
+    if (value === null) throw new Error('Key "' + key + '" not found');
+    return { key, value, shared: false };
+  },
+  async set(key, value) {
+    window.localStorage.setItem(key, value);
+    return { key, value, shared: false };
+  },
+  async delete(key) {
+    const existed = window.localStorage.getItem(key) !== null;
+    window.localStorage.removeItem(key);
+    return { key, deleted: existed, shared: false };
+  },
+  async list(prefix) {
+    const keys = Object.keys(window.localStorage).filter((k) => !prefix || k.startsWith(prefix));
+    return { keys, prefix, shared: false };
+  },
+};
+</script>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, Fragment } = React;
+
+const STAGES = [
+  "Applied",
+  "Interview Scheduled",
+  "Interviewed",
+  "Offer Sent",
+  "Offer Accepted",
+  "Onboarding",
+];
+
+const STAGE_MARK = { "Applied": "A", "Interview Scheduled": "I", "Interviewed": "V", "Offer Sent": "O", "Offer Accepted": "Y", "Onboarding": "N", "Rejected": "X" };
+
+const SEED_JOBS = [
+  {
+    id: "job_1",
+    title: "Warehouse Operations Associate",
+    department: "Logistics",
+    location: "Accra, GH",
+    type: "Full-time",
+    description:
+      "Handle receiving, picking, and shipping for our distribution center. Prior forklift experience is a plus but not required — we train.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 4,
+  },
+  {
+    id: "job_2",
+    title: "Customer Support Representative",
+    department: "Support",
+    location: "Remote",
+    type: "Full-time",
+    description:
+      "Front-line support for our customers over chat and phone. We're hiring a cohort of twenty for our new evening shift.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 6,
+  },
+  {
+    id: "job_3",
+    title: "Junior Data Analyst",
+    department: "Analytics",
+    location: "Lagos, NG",
+    type: "Full-time",
+    description:
+      "Join our analytics team to process, analyze, and present business data. Experience with Excel/Python is helpful. We provide mentorship.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 3,
+  },
+  {
+    id: "job_4",
+    title: "Sales Account Executive",
+    department: "Sales",
+    location: "Nairobi, KE",
+    type: "Full-time",
+    description:
+      "Build strong relationships with new customers and close deals for our growing product line. Commission-based incentives included.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 5,
+  },
+  {
+    id: "job_5",
+    title: "HR Coordinator",
+    department: "People Operations",
+    location: "Accra, GH",
+    type: "Full-time",
+    description:
+      "Support recruiting, onboarding, and employee programs across our regional teams. Great for someone organized and people-focused.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 2,
+  },
+];
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function fmtDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso + "T00:00:00");
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+function HrConsoleApp() {
+  const [jobs, setJobs] = useState(SEED_JOBS);
+  const [applicants, setApplicants] = useState([]);
+  const [ready, setReady] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [tab, setTab] = useState("pipeline");
+  const [selectedApplicant, setSelectedApplicant] = useState(null);
+  const [filterStage, setFilterStage] = useState("Applied");
+  const [showNewJobModal, setShowNewJobModal] = useState(false);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    window.clearTimeout(showToast._t);
+    showToast._t = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const j = await window.storage.get("jobs_applicant");
+        if (j && j.value) setJobs(JSON.parse(j.value));
+      } catch (e) {}
+      try {
+        const a = await window.storage.get("applicants_data");
+        if (a && a.value) setApplicants(JSON.parse(a.value));
+      } catch (e) {}
+      setReady(true);
+    })();
+  }, []);
+
+  const saveApplicants = useCallback(async (next) => {
+    setApplicants(next);
+    try {
+      await window.storage.set("applicants_data", JSON.stringify(next));
+    } catch (e) {}
+  }, []);
+
+  const saveJobs = useCallback(async (next) => {
+    setJobs(next);
+    try {
+      await window.storage.set("jobs_applicant", JSON.stringify(next));
+    } catch (e) {}
+  }, []);
+
+  const updateApplicant = async (id, patch, logEntry) => {
+    const next = applicants.map((a) => {
+      if (a.id !== id) return a;
+      const activity = logEntry ? [...(a.activity || []), logEntry] : a.activity || [];
+      return { ...a, ...patch, activity };
+    });
+    await saveApplicants(next);
+  };
+
+  const moveToStage = (a, stage) => {
+    updateApplicant(a.id, { stage }, {
+      text: `Moved to ${stage}`,
+      by: "HR",
+      date: todayISO(),
+    });
+    showToast(`${a.name} moved to ${stage}.`);
+  };
+
+  const rejectApplicant = (a) => {
+    updateApplicant(a.id, { stage: "Rejected" }, {
+      text: "Application rejected",
+      by: "HR",
+      date: todayISO(),
+    });
+    showToast(`${a.name} rejected.`);
+  };
+
+  const scheduleInterview = (a, date, notes) => {
+    updateApplicant(a.id, { interview: { date, notes }, stage: "Interview Scheduled" }, {
+      text: `Interview scheduled for ${date}: ${notes}`,
+      by: "HR",
+      date: todayISO(),
+    });
+    showToast(`Interview scheduled for ${a.name}.`);
+  };
+
+  const sendOffer = (a, data) => {
+    updateApplicant(a.id, { offer: data, stage: "Offer Sent" }, {
+      text: `Offer sent: ${data.role} at ${data.salary}`,
+      by: "HR",
+      date: todayISO(),
+    });
+    showToast(`Offer sent to ${a.name}.`);
+  };
+
+  const byStage = (stage) => applicants.filter((a) => a.stage === stage);
+
+  const addNewJob = async (jobData) => {
+    const newJob = {
+      id: "job_" + Math.random().toString(36).slice(2, 9),
+      title: jobData.title,
+      department: jobData.department,
+      location: jobData.location,
+      type: jobData.type,
+      description: jobData.description,
+      status: "Open",
+      postedDate: todayISO(),
+      target: parseInt(jobData.target) || 1,
+    };
+    const updatedJobs = [...jobs, newJob];
+    await saveJobs(updatedJobs);
+    setShowNewJobModal(false);
+    showToast(`Job posted: ${newJob.title}`);
+  };
+
+  if (!ready) {
+    return (
+      <div style={{ padding: 40, fontFamily: "system-ui", color: "#6B7280" }}>
+        Loading HR console…
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-root">
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { background: #E7E4D9; color: #202A3C; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; min-height: 100vh; }
+        .app-root { min-height: 100vh; padding-bottom: 60px; background: #E7E4D9; }
+        .topbar { background: #16233C; color: #EDE9DC; padding: 22px 28px 18px; border-bottom: 4px solid #B8873D; }
+        .brand { font-family: Georgia, serif; font-size: 24px; letter-spacing: 0.5px; margin-bottom: 8px; font-weight: 600; }
+        .brand small { display: block; font-family: -apple-system, sans-serif; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #B8B2A0; margin-top: 2px; }
+        .content { max-width: 1280px; margin: 0 auto; padding: 26px 24px; }
+        .subtabs { display: flex; gap: 6px; margin-bottom: 20px; border-bottom: 1px solid #D9D5C6; flex-wrap: wrap; }
+        .subtab { padding: 9px 14px; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; color: #6B7280; font-size: 14px; }
+        .subtab.active { color: #16233C; border-bottom-color: #B8873D; font-weight: 600; }
+        .card { background: #FFFFFF; border: 1px solid #D9D5C6; border-radius: 6px; padding: 18px 20px; margin-bottom: 14px; }
+        .applicant-card { background: #FFFFFF; border: 1px solid #D9D5C6; border-radius: 6px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; }
+        .applicant-card:hover { border-color: #B8873D; }
+        .applicant-name { font-weight: 600; color: #16233C; font-size: 14px; }
+        .applicant-meta { font-size: 12px; color: #6B7280; margin-top: 2px; }
+        .btn { border: none; border-radius: 3px; padding: 9px 16px; font-size: 13.5px; cursor: pointer; font-weight: 600; letter-spacing: 0.2px; }
+        .btn-brass { background: #B8873D; color: #201400; }
+        .btn-brass:hover { background: #8f6a2c; }
+        .btn-outline { background: transparent; border: 1px solid #D9D5C6; color: #16233C; margin-right: 8px; }
+        .btn-outline:hover { border-color: #B8873D; }
+        .btn-small { padding: 6px 12px; font-size: 12px; }
+        .btn-danger { background: #F3E4E2; color: #A23B33; }
+        .field { margin-bottom: 12px; }
+        .field label { display: block; font-size: 12.5px; color: #6B7280; margin-bottom: 4px; letter-spacing: 0.2px; font-weight: 600; }
+        .field input, .field textarea, .field select { width: 100%; padding: 9px 10px; border: 1px solid #D9D5C6; border-radius: 4px; font-size: 14px; background: #FCFBF8; color: #202A3C; font-family: inherit; }
+        .field textarea { min-height: 60px; resize: vertical; }
+        .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .empty { text-align: center; color: #6B7280; padding: 40px 10px; font-size: 14px; }
+        .kanban { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+        .kanban-col { background: #EFEDE4; border-radius: 6px; padding: 12px; }
+        .kanban-header { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.6px; color: #6B7280; margin-bottom: 12px; font-weight: 600; }
+        .overlay { position: fixed; inset: 0; background: rgba(22,35,60,0.45); display: flex; justify-content: flex-end; z-index: 50; }
+        .drawer { width: min(520px, 100%); background: #E7E4D9; height: 100%; overflow-y: auto; padding: 24px; border-left: 4px solid #B8873D; }
+        .drawer-title { font-family: Georgia, serif; font-size: 20px; color: #16233C; margin-bottom: 18px; font-weight: 600; }
+        .close-x { float: right; background: none; border: none; font-size: 24px; cursor: pointer; color: #6B7280; line-height: 1; }
+        .modal-center { position: fixed; inset: 0; background: rgba(22,35,60,0.45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+        .modal-box { background: #FFFFFF; border-radius: 8px; padding: 24px; max-width: 480px; width: 100%; max-height: 90vh; overflow-y: auto; }
+        .modal-title { font-family: Georgia, serif; font-size: 18px; color: #16233C; margin-bottom: 16px; font-weight: 600; }
+        .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #16233C; color: #EDE9DC; padding: 11px 20px; border-radius: 5px; font-size: 13.5px; z-index: 100; border-left: 3px solid #B8873D; }
+        .activity-row { font-size: 12.5px; color: #6B7280; padding: 5px 0; border-bottom: 1px dashed #D9D5C6; }
+        .activity-row strong { color: #16233C; }
+        .hrbar { font-size: 12.5px; color: #6B7280; margin: 14px 0 10px; border-bottom: 1px solid #D9D5C6; padding-bottom: 8px; }
+        .rating { display: flex; gap: 8px; margin-top: 8px; }
+        .rating button { padding: 6px 12px; font-size: 12px; }
+        .docs { font-size: 13px; margin-top: 12px; }
+        .doc-link { color: #8f6a2c; text-decoration: underline; cursor: pointer; }
+      `}</style>
+
+      <div className="topbar">
+        <div className="brand">
+          HR Console
+          <small>Manage Your Hiring Pipeline</small>
+        </div>
+      </div>
+
+      <div className="content">
+        <div className="subtabs">
+          <button className={"subtab" + (tab === "pipeline" ? " active" : "")} onClick={() => setTab("pipeline")}>
+            Pipeline View
+          </button>
+          <button className={"subtab" + (tab === "kanban" ? " active" : "")} onClick={() => setTab("kanban")}>
+            Kanban Board
+          </button>
+          <button className={"subtab" + (tab === "jobs" ? " active" : "")} onClick={() => setTab("jobs")}>
+            Job Postings
+          </button>
+        </div>
+
+        {tab === "pipeline" && (
+          <div>
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ fontSize: "12.5px", color: "#6B7280", marginRight: 10 }}>
+                Filter by Stage:
+              </label>
+              <select
+                value={filterStage}
+                onChange={(e) => setFilterStage(e.target.value)}
+                style={{
+                  padding: "6px 10px",
+                  border: "1px solid #D9D5C6",
+                  borderRadius: "3px",
+                  fontSize: "13px",
+                  backgroundColor: "#FCFBF8",
+                }}
+              >
+                {STAGES.map((s) => (
+                  <option key={s} value={s}>
+                    {s} ({byStage(s).length})
+                  </option>
+                ))}
+                <option value="Rejected">Rejected</option>
+              </select>
+            </div>
+
+            {byStage(filterStage).length === 0 && (
+              <div className="empty">No applicants in this stage.</div>
+            )}
+
+            {byStage(filterStage).map((a) => (
+              <div className="applicant-card" key={a.id} onClick={() => setSelectedApplicant(a)}>
+                <div className="applicant-name">{a.name}</div>
+                <div className="applicant-meta">
+                  {a.email} · {a.phone}
+                </div>
+                <div className="applicant-meta">
+                  Applied {fmtDate(a.appliedDate)} for {jobs.find((j) => j.id === a.jobId)?.title}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "kanban" && (
+          <div className="kanban">
+            {[...STAGES, "Rejected"].map((stage) => (
+              <div className="kanban-col" key={stage}>
+                <div className="kanban-header">
+                  {stage} ({byStage(stage).length})
+                </div>
+                {byStage(stage).map((a) => (
+                  <div
+                    key={a.id}
+                    className="applicant-card"
+                    onClick={() => setSelectedApplicant(a)}
+                    style={{ cursor: "pointer", margin: 0, marginBottom: 8 }}
+                  >
+                    <div className="applicant-name">{a.name}</div>
+                    <div className="applicant-meta" style={{ fontSize: "11px" }}>
+                      {a.email}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "jobs" && (
+          <div>
+            <div style={{ marginBottom: 20 }}>
+              <button className="btn btn-brass" onClick={() => setShowNewJobModal(true)}>
+                + Post New Job
+              </button>
+            </div>
+            {jobs.map((j) => (
+              <div className="card" key={j.id}>
+                <div style={{ fontSize: "18px", fontWeight: 600, color: "#16233C", marginBottom: 6 }}>
+                  {j.title}
+                </div>
+                <div style={{ fontSize: "12.5px", color: "#6B7280", marginBottom: 8 }}>
+                  {j.department} · {j.location} · {j.type} · Target: {j.target}
+                </div>
+                <div style={{ fontSize: "14px", color: "#37405A" }}>
+                  {j.description}
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <span style={{ fontSize: "13px", color: "#6B7280" }}>
+                    Status: <strong>{j.status}</strong>
+                  </span>
+                  <span style={{ fontSize: "13px", color: "#6B7280", marginLeft: 16 }}>
+                    Applications: <strong>{applicants.filter((a) => a.jobId === j.id).length}</strong>
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {selectedApplicant && (
+        <ApplicantDetails
+          applicant={selectedApplicant}
+          job={jobs.find((j) => j.id === selectedApplicant.jobId)}
+          onClose={() => setSelectedApplicant(null)}
+          onMoveStage={(stage) => {
+            moveToStage(selectedApplicant, stage);
+            setSelectedApplicant({ ...selectedApplicant, stage });
+          }}
+          onReject={() => {
+            rejectApplicant(selectedApplicant);
+            setSelectedApplicant(null);
+          }}
+          onScheduleInterview={scheduleInterview}
+          onSendOffer={sendOffer}
+        />
+      )}
+
+      {showNewJobModal && (
+        <NewJobModal
+          onClose={() => setShowNewJobModal(false)}
+          onSubmit={addNewJob}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function ApplicantDetails({
+  applicant,
+  job,
+  onClose,
+  onMoveStage,
+  onReject,
+  onScheduleInterview,
+  onSendOffer,
+}) {
+  const [showInterviewModal, setShowInterviewModal] = useState(false);
+  const [showOfferModal, setShowOfferModal] = useState(false);
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="drawer" onClick={(e) => e.stopPropagation()}>
+        <button className="close-x" onClick={onClose}>×</button>
+        <div className="drawer-title">{applicant.name}</div>
+
+        <div className="hrbar">Overview</div>
+        <div style={{ fontSize: "13px", lineHeight: "1.6", color: "#37405A" }}>
+          <div><strong>Position:</strong> {job?.title || "Unknown"}</div>
+          <div><strong>Email:</strong> {applicant.email}</div>
+          <div><strong>Phone:</strong> {applicant.phone}</div>
+          <div><strong>Applied:</strong> {fmtDate(applicant.appliedDate)}</div>
+          <div><strong>Current Stage:</strong> {applicant.stage}</div>
+        </div>
+
+        {applicant.coverNote && (
+          <>
+            <div className="hrbar">Cover Note</div>
+            <div style={{ fontSize: "13px", lineHeight: "1.6", color: "#37405A", backgroundColor: "#FCFBF8", padding: "10px", borderRadius: "4px" }}>
+              {applicant.coverNote}
+            </div>
+          </>
+        )}
+
+        {applicant.cv && (
+          <>
+            <div className="hrbar">Attached Documents</div>
+            <div style={{ fontSize: "13px" }}>
+              <div>
+                CV:{" "}
+                <a href={applicant.cv.dataUrl} download={applicant.cv.name} className="doc-link">
+                  {applicant.cv.name}
+                </a>
+              </div>
+            </div>
+          </>
+        )}
+
+        {applicant.certificates && applicant.certificates.length > 0 && (
+          <div style={{ fontSize: "13px" }}>
+            <div><strong>Certificates:</strong></div>
+            {applicant.certificates.map((c, i) => (
+              <div key={i}>
+                <a href={c.dataUrl} download={c.name} className="doc-link">
+                  {c.name}
+                </a>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="hrbar">Pipeline Actions</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+          {applicant.stage !== "Applied" && (
+            <button
+              className="btn btn-outline btn-small"
+              onClick={() => onMoveStage("Applied")}
+            >
+              Back to Applied
+            </button>
+          )}
+          {applicant.stage !== "Interview Scheduled" && (
+            <button
+              className="btn btn-brass btn-small"
+              onClick={() => setShowInterviewModal(true)}
+            >
+              Schedule Interview
+            </button>
+          )}
+          {applicant.stage !== "Interviewed" && (
+            <button
+              className="btn btn-brass btn-small"
+              onClick={() => onMoveStage("Interviewed")}
+            >
+              Mark Interviewed
+            </button>
+          )}
+          {(applicant.stage !== "Offer Sent" && applicant.stage !== "Offer Accepted" && applicant.stage !== "Onboarding" && applicant.stage !== "Rejected") && (
+            <button
+              className="btn btn-brass btn-small"
+              onClick={() => setShowOfferModal(true)}
+            >
+              Send Offer
+            </button>
+          )}
+          {applicant.stage === "Offer Accepted" && (
+            <button
+              className="btn btn-brass btn-small"
+              onClick={() => onMoveStage("Onboarding")}
+            >
+              Begin Onboarding
+            </button>
+          )}
+          {applicant.stage !== "Rejected" && (
+            <button
+              className="btn btn-danger btn-small"
+              onClick={onReject}
+            >
+              Reject
+            </button>
+          )}
+        </div>
+
+        {applicant.activity && applicant.activity.length > 0 && (
+          <>
+            <div className="hrbar">Activity Log</div>
+            {applicant.activity.map((act, i) => (
+              <div className="activity-row" key={i}>
+                <strong>{act.text}</strong> — {fmtDate(act.date)}
+              </div>
+            ))}
+          </>
+        )}
+
+        {showInterviewModal && (
+          <InterviewModal
+            onClose={() => setShowInterviewModal(false)}
+            onSubmit={(date, notes) => {
+              onScheduleInterview(applicant, date, notes);
+              setShowInterviewModal(false);
+            }}
+          />
+        )}
+
+        {showOfferModal && (
+          <OfferModal
+            onClose={() => setShowOfferModal(false)}
+            onSubmit={(data) => {
+              onSendOffer(applicant, data);
+              setShowOfferModal(false);
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InterviewModal({ onClose, onSubmit }) {
+  const [date, setDate] = useState("");
+  const [notes, setNotes] = useState("");
+
+  return (
+    <div className="modal-center" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <button className="close-x" onClick={onClose}>×</button>
+        <div className="modal-title">Schedule Interview</div>
+
+        <div className="field">
+          <label>Interview Date & Time</label>
+          <input
+            type="datetime-local"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </div>
+
+        <div className="field">
+          <label>Notes</label>
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Interviewer, location, topics to cover..."
+          />
+        </div>
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-brass" onClick={() => onSubmit(date, notes)} style={{ flex: 1 }}>
+            Schedule
+          </button>
+          <button className="btn btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OfferModal({ onClose, onSubmit }) {
+  const [role, setRole] = useState("");
+  const [salary, setSalary] = useState("");
+  const [startDate, setStartDate] = useState("");
+
+  return (
+    <div className="modal-center" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <button className="close-x" onClick={onClose}>×</button>
+        <div className="modal-title">Send Job Offer</div>
+
+        <div className="field">
+          <label>Job Title</label>
+          <input
+            type="text"
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            placeholder="e.g., Senior Analyst"
+          />
+        </div>
+
+        <div className="field">
+          <label>Salary / Compensation</label>
+          <input
+            type="text"
+            value={salary}
+            onChange={(e) => setSalary(e.target.value)}
+            placeholder="e.g., $50,000 / year"
+          />
+        </div>
+
+        <div className="field">
+          <label>Start Date</label>
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => setStartDate(e.target.value)}
+          />
+        </div>
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-brass" onClick={() => onSubmit({ role, salary, startDate })} style={{ flex: 1 }}>
+            Send Offer
+          </button>
+          <button className="btn btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NewJobModal({ onClose, onSubmit }) {
+  const [form, setForm] = useState({
+    title: "",
+    department: "",
+    location: "",
+    type: "Full-time",
+    description: "",
+    target: "1",
+  });
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = () => {
+    if (!form.title || !form.department || !form.location || !form.description) {
+      alert("Please fill in all required fields.");
+      return;
+    }
+    onSubmit(form);
+  };
+
+  return (
+    <div className="modal-center" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()} style={{ maxWidth: "560px" }}>
+        <button className="close-x" onClick={onClose}>×</button>
+        <div className="modal-title">Post New Job</div>
+
+        <div className="field">
+          <label>Job Title *</label>
+          <input
+            type="text"
+            name="title"
+            placeholder="e.g., Senior Developer"
+            value={form.title}
+            onChange={handleChange}
+          />
+        </div>
+
+        <div className="row2">
+          <div className="field">
+            <label>Department *</label>
+            <input
+              type="text"
+              name="department"
+              placeholder="e.g., Engineering"
+              value={form.department}
+              onChange={handleChange}
+            />
+          </div>
+          <div className="field">
+            <label>Location *</label>
+            <input
+              type="text"
+              name="location"
+              placeholder="e.g., Remote, Lagos, NG"
+              value={form.location}
+              onChange={handleChange}
+            />
+          </div>
+        </div>
+
+        <div className="row2">
+          <div className="field">
+            <label>Job Type</label>
+            <select name="type" value={form.type} onChange={handleChange}>
+              <option>Full-time</option>
+              <option>Part-time</option>
+              <option>Contract</option>
+              <option>Internship</option>
+            </select>
+          </div>
+          <div className="field">
+            <label>Hiring Target</label>
+            <input
+              type="number"
+              name="target"
+              placeholder="e.g., 5"
+              value={form.target}
+              onChange={handleChange}
+              min="1"
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label>Job Description *</label>
+          <textarea
+            name="description"
+            placeholder="Describe the role, responsibilities, and requirements..."
+            value={form.description}
+            onChange={handleChange}
+          />
+        </div>
+
+        <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
+          <button className="btn btn-brass" onClick={handleSubmit} style={{ flex: 1 }}>
+            Post Job
+          </button>
+          <button className="btn btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<HrConsoleApp />, document.getElementById("root"));
+</script>
+</body>
+</html>

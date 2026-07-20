@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Career Portal — Apply for Opportunities</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel/standalone@7.21.4/babel.min.js"></script>
+</head>
+<body style="margin: 0; padding: 0; min-height: 100vh;">
+<div id="root"></div>
+
+<script>
+window.storage = {
+  async get(key) {
+    const value = window.localStorage.getItem(key);
+    if (value === null) throw new Error('Key "' + key + '" not found');
+    return { key, value, shared: false };
+  },
+  async set(key, value) {
+    window.localStorage.setItem(key, value);
+    return { key, value, shared: false };
+  },
+  async delete(key) {
+    const existed = window.localStorage.getItem(key) !== null;
+    window.localStorage.removeItem(key);
+    return { key, deleted: existed, shared: false };
+  },
+  async list(prefix) {
+    const keys = Object.keys(window.localStorage).filter((k) => !prefix || k.startsWith(prefix));
+    return { keys, prefix, shared: false };
+  },
+};
+</script>
+
+<script type="text/babel">
+const { useState, useEffect, useCallback, Fragment } = React;
+
+const STAGES = [
+  "Applied",
+  "Interview Scheduled",
+  "Interviewed",
+  "Offer Sent",
+  "Offer Accepted",
+  "Onboarding",
+];
+const STAGE_MARK = { "Applied": "A", "Interview Scheduled": "I", "Interviewed": "V", "Offer Sent": "O", "Offer Accepted": "Y", "Onboarding": "N", "Rejected": "X" };
+const DEFAULT_CHECKLIST = [
+  "Sign offer letter",
+  "Submit ID & tax forms",
+  "Complete background check",
+  "Set up company email & accounts",
+  "Attend orientation session",
+];
+
+const SEED_JOBS = [
+  {
+    id: "job_1",
+    title: "Warehouse Operations Associate",
+    department: "Logistics",
+    location: "Accra, GH",
+    type: "Full-time",
+    description:
+      "Handle receiving, picking, and shipping for our distribution center. Prior forklift experience is a plus but not required — we train.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 4,
+  },
+  {
+    id: "job_2",
+    title: "Customer Support Representative",
+    department: "Support",
+    location: "Remote",
+    type: "Full-time",
+    description:
+      "Front-line support for our customers over chat and phone. We're hiring a cohort of twenty for our new evening shift.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 6,
+  },
+  {
+    id: "job_3",
+    title: "Junior Data Analyst",
+    department: "Analytics",
+    location: "Lagos, NG",
+    type: "Full-time",
+    description:
+      "Join our analytics team to process, analyze, and present business data. Experience with Excel/Python is helpful. We provide mentorship.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 3,
+  },
+  {
+    id: "job_4",
+    title: "Sales Account Executive",
+    department: "Sales",
+    location: "Nairobi, KE",
+    type: "Full-time",
+    description:
+      "Build strong relationships with new customers and close deals for our growing product line. Commission-based incentives included.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 5,
+  },
+  {
+    id: "job_5",
+    title: "HR Coordinator",
+    department: "People Operations",
+    location: "Accra, GH",
+    type: "Full-time",
+    description:
+      "Support recruiting, onboarding, and employee programs across our regional teams. Great for someone organized and people-focused.",
+    status: "Open",
+    postedDate: new Date().toISOString().slice(0, 10),
+    target: 2,
+  },
+];
+
+function uid(prefix) {
+  return prefix + "_" + Math.random().toString(36).slice(2, 9);
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    if (file.size > 4 * 1024 * 1024) {
+      reject(new Error("File is too large (max 4MB)."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, type: file.type, size: file.size, dataUrl: reader.result });
+    reader.onerror = () => reject(new Error("Couldn't read that file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function fmtDate(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso + "T00:00:00");
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+function ApplicantApp() {
+  const [jobs, setJobs] = useState(SEED_JOBS);
+  const [applicants, setApplicants] = useState([]);
+  const [ready, setReady] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [tab, setTab] = useState("browse");
+  const [applyJob, setApplyJob] = useState(null);
+  const [lookupEmail, setLookupEmail] = useState("");
+  const [searched, setSearched] = useState(false);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    window.clearTimeout(showToast._t);
+    showToast._t = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const j = await window.storage.get("jobs_applicant");
+        if (j && j.value) setJobs(JSON.parse(j.value));
+      } catch (e) {}
+      try {
+        const a = await window.storage.get("applicants_data");
+        if (a && a.value) setApplicants(JSON.parse(a.value));
+      } catch (e) {}
+      setReady(true);
+    })();
+  }, []);
+
+  const saveApplicants = useCallback(async (next) => {
+    setApplicants(next);
+    try {
+      await window.storage.set("applicants_data", JSON.stringify(next));
+    } catch (e) {}
+  }, []);
+
+  const openJobs = jobs.filter((j) => j.status === "Open");
+  const myApps = searched
+    ? applicants.filter((a) => a.email.toLowerCase() === lookupEmail.trim().toLowerCase())
+    : [];
+
+  const submitApplication = async (form) => {
+    const newApp = {
+      id: uid("app"),
+      jobId: applyJob.id,
+      name: form.name,
+      email: form.email,
+      phone: form.phone,
+      coverNote: form.coverNote,
+      appliedDate: todayISO(),
+      stage: "Applied",
+      evaluation: null,
+      interview: null,
+      offer: null,
+      offerDecision: null,
+      cv: form.cv || null,
+      certificates: form.certificates || [],
+      activity: [],
+      checklist: DEFAULT_CHECKLIST.map((t) => ({ text: t, done: false })),
+    };
+    await saveApplicants([newApp, ...applicants]);
+    setApplyJob(null);
+    showToast("Application submitted — you're in the pipeline.");
+  };
+
+  const updateOwnApplicant = async (id, patch, logEntry) => {
+    const next = applicants.map((a) => {
+      if (a.id !== id) return a;
+      const activity = logEntry ? [...(a.activity || []), logEntry] : a.activity || [];
+      return { ...a, ...patch, activity };
+    });
+    await saveApplicants(next);
+  };
+
+  const acceptOffer = (a) => {
+    updateOwnApplicant(a.id, { stage: "Offer Accepted", offerDecision: "accepted" }, {
+      text: "Accepted the offer",
+      by: a.name,
+      date: todayISO(),
+    });
+    showToast("Offer accepted — HR has been notified in the pipeline.");
+  };
+
+  const declineOffer = (a) => {
+    updateOwnApplicant(a.id, { stage: "Declined", offerDecision: "declined" }, {
+      text: "Declined the offer",
+      by: a.name,
+      date: todayISO(),
+    });
+    showToast("Offer declined.");
+  };
+
+  const beginOnboarding = (a) => {
+    updateOwnApplicant(a.id, { stage: "Onboarding" }, {
+      text: "Started onboarding",
+      by: a.name,
+      date: todayISO(),
+    });
+    showToast("Onboarding started — check your checklist.");
+  };
+
+  const addCv = async (a, file) => {
+    try {
+      const cv = await readFileAsDataUrl(file);
+      updateOwnApplicant(a.id, { cv }, { text: `Uploaded CV: ${cv.name}`, by: a.name, date: todayISO() });
+      showToast("CV uploaded.");
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  const addCertificate = async (a, file) => {
+    try {
+      const cert = await readFileAsDataUrl(file);
+      updateOwnApplicant(
+        a.id,
+        { certificates: [...(a.certificates || []), cert] },
+        { text: `Uploaded certificate: ${cert.name}`, by: a.name, date: todayISO() }
+      );
+      showToast("Certificate uploaded.");
+    } catch (e) {
+      showToast(e.message);
+    }
+  };
+
+  if (!ready) {
+    return (
+      <div style={{ padding: 40, fontFamily: "system-ui", color: "#6B7280" }}>
+        Loading career portal…
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-root">
+      <style>{`
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body { background: #E7E4D9; color: #202A3C; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; min-height: 100vh; }
+        .app-root { min-height: 100vh; padding-bottom: 60px; background: #E7E4D9; }
+        .topbar { background: #16233C; color: #EDE9DC; padding: 22px 28px 18px; border-bottom: 4px solid #B8873D; }
+        .brand { font-family: Georgia, serif; font-size: 24px; letter-spacing: 0.5px; margin-bottom: 8px; }
+        .brand small { display: block; font-family: -apple-system, sans-serif; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #B8B2A0; margin-top: 2px; }
+        .content { max-width: 1100px; margin: 0 auto; padding: 26px 24px; }
+        .subtabs { display: flex; gap: 6px; margin-bottom: 20px; border-bottom: 1px solid #D9D5C6; flex-wrap: wrap; }
+        .subtab { padding: 9px 14px; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; color: #6B7280; font-size: 14px; }
+        .subtab.active { color: #16233C; border-bottom-color: #B8873D; font-weight: 600; }
+        .card { background: #FFFFFF; border: 1px solid #D9D5C6; border-radius: 6px; padding: 18px 20px; margin-bottom: 14px; }
+        .job-title { font-family: Georgia, serif; font-size: 18px; color: #16233C; margin-bottom: 4px; font-weight: 600; }
+        .job-meta { font-size: 12.5px; color: #6B7280; margin-top: 3px; letter-spacing: 0.2px; }
+        .job-desc { font-size: 14px; margin-top: 10px; line-height: 1.5; color: #37405A; }
+        .btn { border: none; border-radius: 3px; padding: 9px 16px; font-size: 13.5px; cursor: pointer; font-weight: 600; letter-spacing: 0.2px; }
+        .btn-brass { background: #B8873D; color: #201400; }
+        .btn-brass:hover { background: #8f6a2c; }
+        .btn-outline { background: transparent; border: 1px solid #D9D5C6; color: #16233C; margin-right: 8px; }
+        .btn-outline:hover { border-color: #B8873D; }
+        .btn-ghost { background: none; border: none; color: #6B7280; text-decoration: underline; cursor: pointer; font-size: 13px; }
+        .btn-danger { background: #F3E4E2; color: #A23B33; }
+        .field { margin-bottom: 12px; }
+        .field label { display: block; font-size: 12.5px; color: #6B7280; margin-bottom: 4px; letter-spacing: 0.2px; font-weight: 600; }
+        .field input, .field textarea, .field select { width: 100%; padding: 9px 10px; border: 1px solid #D9D5C6; border-radius: 4px; font-size: 14px; background: #FCFBF8; color: #202A3C; font-family: inherit; }
+        .field textarea { min-height: 80px; resize: vertical; }
+        .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .empty { text-align: center; color: #6B7280; padding: 40px 10px; font-size: 14px; }
+        .stampseg { flex: 1; height: 1.5px; background: #D9D5C6; }
+        .stageline { display: flex; align-items: center; gap: 3px; margin: 10px 0 4px; }
+        .stamp-dot { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; font-family: ui-monospace, monospace; border: 1.5px solid #D9D5C6; color: #D9D5C6; background: #fff; }
+        .stamp-dot.done { border-color: #3F6C4B; color: #3F6C4B; }
+        .stamp-dot.current { border-color: #B8873D; color: #8f6a2c; background: #FBF3E3; }
+        .stamp-dot.rejected { border-color: #A23B33; color: #A23B33; background: #F8ECEB; }
+        .seal { display: inline-block; border: 2px solid #B8873D; color: #8f6a2c; border-radius: 4px; padding: 3px 9px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; transform: rotate(-4deg); margin-right: 8px; }
+        .seal.red { border-color: #A23B33; color: #A23B33; }
+        .seal.green { border-color: #3F6C4B; color: #3F6C4B; }
+        .overlay { position: fixed; inset: 0; background: rgba(22,35,60,0.45); display: flex; justify-content: flex-end; z-index: 50; }
+        .drawer { width: min(520px, 100%); background: #E7E4D9; height: 100%; overflow-y: auto; padding: 24px; border-left: 4px solid #B8873D; }
+        .modal-center { position: fixed; inset: 0; background: rgba(22,35,60,0.45); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+        .modal-box { background: #FFFFFF; border-radius: 8px; padding: 24px; max-width: 520px; width: 100%; max-height: 90vh; overflow-y: auto; }
+        .modal-title { font-family: Georgia, serif; font-size: 20px; color: #16233C; margin-bottom: 18px; font-weight: 600; }
+        .close-x { float: right; background: none; border: none; font-size: 24px; cursor: pointer; color: #6B7280; line-height: 1; }
+        .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: #16233C; color: #EDE9DC; padding: 11px 20px; border-radius: 5px; font-size: 13.5px; z-index: 100; border-left: 3px solid #B8873D; }
+        .activity-row { font-size: 12.5px; color: #6B7280; padding: 5px 0; border-bottom: 1px dashed #D9D5C6; }
+        .activity-row strong { color: #16233C; }
+        .checklist-item { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid #D9D5C6; font-size: 14px; }
+        .checklist-item.checked { color: #6B7280; text-decoration: line-through; }
+        .hint { font-size: 12px; color: #6B7280; margin-top: -6px; margin-bottom: 14px; }
+        .docs { font-size: 13px; margin-top: 12px; }
+      `}</style>
+
+      <div className="topbar">
+        <div className="brand">
+          Career Portal
+          <small>Find Your Next Opportunity</small>
+        </div>
+      </div>
+
+      <div className="content">
+        <div className="subtabs">
+          <button className={"subtab" + (tab === "browse" ? " active" : "")} onClick={() => { setTab("browse"); setSearched(false); setLookupEmail(""); }}>
+            Open Positions
+          </button>
+          <button className={"subtab" + (tab === "mine" ? " active" : "")} onClick={() => setTab("mine")}>
+            My Applications
+          </button>
+        </div>
+
+        {tab === "browse" && (
+          <div>
+            {openJobs.length === 0 && <div className="empty">No open positions right now — check back soon.</div>}
+            {openJobs.map((j) => (
+              <div className="card" key={j.id}>
+                <div className="job-title">{j.title}</div>
+                <div className="job-meta">
+                  {j.department} · {j.location} · {j.type} · Posted {fmtDate(j.postedDate)}
+                </div>
+                <div className="job-desc">{j.description}</div>
+                <div style={{ marginTop: 14 }}>
+                  <button className="btn btn-brass" onClick={() => setApplyJob(j)}>
+                    Apply Now
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === "mine" && (
+          <div>
+            <div className="field" style={{ marginBottom: 20 }}>
+              <label>Look up your applications by email</label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  type="email"
+                  placeholder="your.email@example.com"
+                  value={lookupEmail}
+                  onChange={(e) => setLookupEmail(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && setSearched(true)}
+                />
+                <button className="btn btn-brass" onClick={() => setSearched(true)}>
+                  Search
+                </button>
+              </div>
+            </div>
+
+            {searched && myApps.length === 0 && (
+              <div className="empty">
+                No applications found for that email. Start applying to open positions!
+              </div>
+            )}
+
+            {myApps.map((a) => {
+              const job = jobs.find((j) => j.id === a.jobId);
+              return (
+                <div className="card" key={a.id}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start" }}>
+                    <div>
+                      <div className="job-title">{job?.title || "Unknown Position"}</div>
+                      <div className="job-meta">Applied {fmtDate(a.appliedDate)} · Status: {a.stage}</div>
+                    </div>
+                    <div>
+                      {a.stage === "Offer Sent" && (
+                        <span className="seal">{a.offerDecision || "OFFER"}</span>
+                      )}
+                      {a.stage === "Offer Accepted" && <span className="seal green">ACCEPTED</span>}
+                      {a.stage === "Rejected" && <span className="seal red">REJECTED</span>}
+                    </div>
+                  </div>
+
+                  <StageProgress stage={a.stage} />
+
+                  {a.offer && (
+                    <div style={{ marginTop: 16 }}>
+                      <OfferLetter offer={a.offer} applicant={a} job={job} />
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 14 }}>
+                    {a.stage === "Offer Sent" && !a.offerDecision && (
+                      <>
+                        <button className="btn btn-brass" onClick={() => acceptOffer(a)} style={{ marginRight: 8 }}>
+                          Accept Offer
+                        </button>
+                        <button className="btn btn-outline" onClick={() => declineOffer(a)}>
+                          Decline
+                        </button>
+                      </>
+                    )}
+
+                    {a.stage === "Offer Accepted" && (
+                      <button className="btn btn-brass" onClick={() => beginOnboarding(a)} style={{ marginBottom: 12 }}>
+                        Start Onboarding
+                      </button>
+                    )}
+
+                    <div style={{ marginTop: 12, display: "flex", gap: 8 }}>
+                      <label className="btn btn-outline" style={{ cursor: "pointer", margin: 0 }}>
+                        <input type="file" onChange={(e) => addCv(a, e.target.files[0])} style={{ display: "none" }} />
+                        Upload CV
+                      </label>
+                      <label className="btn btn-outline" style={{ cursor: "pointer", margin: 0 }}>
+                        <input type="file" onChange={(e) => addCertificate(a, e.target.files[0])} style={{ display: "none" }} />
+                        Add Certificate
+                      </label>
+                    </div>
+
+                    {a.cv && (
+                      <div className="docs" style={{ marginTop: 10 }}>
+                        <strong>Uploaded Documents:</strong>
+                        <div>
+                          CV: <a href={a.cv.dataUrl} download={a.cv.name} style={{ color: "#8f6a2c", textDecoration: "underline" }}>
+                            {a.cv.name}
+                          </a>
+                        </div>
+                      </div>
+                    )}
+
+                    {a.certificates && a.certificates.length > 0 && (
+                      <div className="docs" style={{ marginTop: 10 }}>
+                        <strong>Certificates:</strong>
+                        {a.certificates.map((c, i) => (
+                          <div key={i}>
+                            <a href={c.dataUrl} download={c.name} style={{ color: "#8f6a2c", textDecoration: "underline" }}>
+                              {c.name}
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {a.stage === "Onboarding" && (
+                      <div style={{ marginTop: 14 }}>
+                        <div className="job-meta" style={{ marginBottom: 6 }}>Onboarding checklist</div>
+                        {a.checklist.map((c, i) => (
+                          <div key={i} className={"activity-row"}>
+                            {c.done ? "✔️" : "○"} {c.text}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {a.activity && a.activity.length > 0 && (
+                      <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid #D9D5C6" }}>
+                        <strong style={{ fontSize: "12px", color: "#6B7280" }}>Activity Log</strong>
+                        {a.activity.map((act, i) => (
+                          <div className="activity-row" key={i}>
+                            <strong>{act.text}</strong> — {fmtDate(act.date)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {applyJob && (
+        <ApplicationModal
+          job={applyJob}
+          onClose={() => setApplyJob(null)}
+          onSubmit={submitApplication}
+        />
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function OfferLetter({ offer, applicant, job }) {
+  return (
+    <div className="letter">
+      <span className="seal green">Offer Letter</span>
+      <h3>Dear {applicant.name},</h3>
+      <p>
+        We are pleased to offer you the position of <strong>{offer.position}</strong>
+        {job ? <> in {job.department}</> : null} at <strong>{job?.location || "our company"}</strong>.
+      </p>
+      <p>Your starting salary will be <strong>{offer.salary}</strong>, with a proposed start date of <strong>{fmtDate(offer.startDate)}</strong>.</p>
+      <p>Please review this offer letter and confirm your acceptance as soon as possible.</p>
+      <p style={{ marginBottom: 0 }}>
+        Sincerely,<br />Human Resources<br />
+        <span className="job-meta">Sent {fmtDate(offer.sentDate)}</span>
+      </p>
+    </div>
+  );
+}
+
+function StageProgress({ stage }) {
+  const idx = STAGES.indexOf(stage);
+  const isTerminal = stage === "Rejected";
+  return (
+    <div className="stageline">
+      {STAGES.map((s, i) => {
+        const done = !isTerminal && i < idx;
+        const current = !isTerminal && i === idx;
+        return (
+          <Fragment key={s}>
+            <div className={"stamp-dot" + (done ? " done" : current ? " current" : "")} title={s}>
+              {STAGE_MARK[s]}
+            </div>
+            {i < STAGES.length - 1 && <div className="stampseg"></div>}
+          </Fragment>
+        );
+      })}
+      {isTerminal && (
+        <div className="stamp-dot rejected" title={stage}>
+          X
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ApplicationModal({ job, onClose, onSubmit }) {
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    phone: "",
+    coverNote: "",
+    cv: null,
+  });
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleFileChange = (e) => {
+    setForm((prev) => ({ ...prev, cv: e.target.files[0] || null }));
+  };
+
+  const handleSubmit = () => {
+    if (!form.name || !form.email || !form.phone) {
+      alert("Please fill in all required fields.");
+      return;
+    }
+    onSubmit(form);
+  };
+
+  return (
+    <div className="modal-center" onClick={onClose}>
+      <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+        <button className="close-x" onClick={onClose}>×</button>
+        <div className="modal-title">Apply for {job.title}</div>
+
+        <div className="field">
+          <label>Full Name *</label>
+          <input
+            type="text"
+            name="name"
+            placeholder="John Doe"
+            value={form.name}
+            onChange={handleChange}
+          />
+        </div>
+
+        <div className="field">
+          <label>Email Address *</label>
+          <input
+            type="email"
+            name="email"
+            placeholder="john@example.com"
+            value={form.email}
+            onChange={handleChange}
+          />
+        </div>
+
+        <div className="field">
+          <label>Phone Number *</label>
+          <input
+            type="tel"
+            name="phone"
+            placeholder="+234 xxx xxx xxxx"
+            value={form.phone}
+            onChange={handleChange}
+          />
+        </div>
+
+        <div className="field">
+          <label>Cover Note</label>
+          <textarea
+            name="coverNote"
+            placeholder="Tell us why you'd be a great fit for this role..."
+            value={form.coverNote}
+            onChange={handleChange}
+          />
+        </div>
+
+        <div className="field">
+          <label>Upload CV (Optional)</label>
+          <input
+            type="file"
+            onChange={handleFileChange}
+            style={{ padding: "6px 4px" }}
+          />
+          <div className="hint">Maximum file size: 4MB</div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
+          <button className="btn btn-brass" onClick={handleSubmit} style={{ flex: 1 }}>
+            Submit Application
+          </button>
+          <button className="btn btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<ApplicantApp />, document.getElementById("root"));
+</script>
+</body>
+</html>
